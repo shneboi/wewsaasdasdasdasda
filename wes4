@@ -1,0 +1,128 @@
+-- LocalScript in StarterPlayerScripts
+-- Visual-only Dragon Fruit (East) in hand. Client-side. Only you see it.
+
+local Players = game:GetService("Players")
+local InsertService = game:GetService("InsertService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+
+-- Config
+local FRUIT_ASSET_ID = 95579659809724
+local FRUIT_NAME = "VisualDragonFruit"
+local HAND_ATTACHMENT_NAME = "RightGripAttachment"
+
+-- Function to load the model from the catalog
+local function loadFruitModel()
+    local success, model = pcall(function()
+        return InsertService:LoadAsset(FRUIT_ASSET_ID)
+    end)
+    
+    if not success or not model then
+        warn("Failed to load fruit model. Make sure it's public and not moderated.")
+        return nil
+    end
+    
+    local fruit = model:GetChildren()[1]
+    if not fruit then return nil end
+    
+    -- Clean it up: remove any scripts that might have come with it
+    for _, descendant in ipairs(fruit:GetDescendants()) do
+        if descendant:IsA("Script") or descendant:IsA("LocalScript") then
+            descendant:Destroy()
+        end
+    end
+    
+    fruit.Name = FRUIT_NAME
+    
+    -- Ensure all parts are non-collidable so it doesn't mess with your character
+    for _, part in ipairs(fruit:GetDescendants()) do
+        if part:IsA("BasePart") then
+            part.CanCollide = false
+            part.CanTouch = false
+            part.CanQuery = false
+            part.Massless = true
+        end
+    end
+    
+    return fruit
+end
+
+local function attachFruit()
+    local character = player.Character
+    if not character then return end
+
+    -- Clear existing
+    local existing = character:FindFirstChild(FRUIT_NAME)
+    if existing then existing:Destroy() end
+
+    local rightHand = character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")
+    if not rightHand then return end
+
+    local fruit = loadFruitModel()
+    if not fruit then return end
+
+    fruit.Parent = character
+    
+    -- Determine the primary part (Handle or first BasePart)
+    local primaryPart = fruit.PrimaryPart or fruit:FindFirstChild("Handle") or fruit:FindFirstChildWhichIsA("BasePart")
+    
+    if primaryPart then
+        fruit.PrimaryPart = primaryPart
+        -- Position it in the hand
+        fruit:PivotTo(rightHand.CFrame * CFrame.new(0, -0.8, 0))
+        
+        -- Weld to hand
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0 = primaryPart
+        weld.Part1 = rightHand
+        weld.Parent = primaryPart
+    else
+        warn("Could not find a BasePart in the fruit model.")
+        fruit:Destroy()
+    end
+end
+
+local function detachFruit()
+    local character = player.Character
+    if not character then return end
+    local existing = character:FindFirstChild(FRUIT_NAME)
+    if existing then existing:Destroy() end
+end
+
+-- GUI Setup
+local gui = Instance.new("ScreenGui")
+gui.Name = "FruitSpawnerGui"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local button = Instance.new("TextButton")
+button.Size = UDim2.new(0, 160, 0, 44)
+button.Position = UDim2.new(0, 20, 0.5, -22)
+button.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+button.TextColor3 = Color3.fromRGB(255, 255, 255)
+button.Font = Enum.Font.GothamBold
+button.TextSize = 16
+button.Text = "Spawn Dragon Fruit"
+button.Parent = gui
+
+local equipped = false
+
+local function refreshLabel()
+    button.Text = equipped and "Remove Fruit" or "Spawn Dragon Fruit"
+end
+
+button.MouseButton1Click:Connect(function()
+    equipped = not equipped
+    if equipped then
+        attachFruit()
+    else
+        detachFruit()
+    end
+    refreshLabel()
+end)
+
+player.CharacterAdded:Connect(function()
+    task.wait(0.5)
+    if equipped then attachFruit() end
+end)
