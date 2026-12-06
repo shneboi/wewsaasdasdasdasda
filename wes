@@ -1,0 +1,329 @@
+-- Blox Fruits: Client-Side Visual Fruit Spawner + Natural Spawn Sniper
+-- Executor: Any Luau executor supporting Instance creation & TeleportService
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlaceId = game.PlaceId
+
+-- Fruit catalog with distinct visual colors and rarity tiers
+local FruitCatalog = {
+    { Name = "Kitsune Fruit",   Color = Color3.fromRGB(0, 210, 255),   Glow = Color3.fromRGB(120, 240, 255), Rarity = "Mythical" },
+    { Name = "Dragon Fruit",    Color = Color3.fromRGB(255, 85, 0),    Glow = Color3.fromRGB(255, 190, 40),  Rarity = "Mythical" },
+    { Name = "Leopard Fruit",   Color = Color3.fromRGB(255, 175, 25),  Glow = Color3.fromRGB(255, 225, 100), Rarity = "Mythical" },
+    { Name = "Dough Fruit",     Color = Color3.fromRGB(245, 225, 195), Glow = Color3.fromRGB(255, 245, 220), Rarity = "Mythical" },
+    { Name = "Venom Fruit",     Color = Color3.fromRGB(145, 30, 220),  Glow = Color3.fromRGB(200, 90, 255),  Rarity = "Mythical" },
+    { Name = "Buddha Fruit",    Color = Color3.fromRGB(255, 215, 0),   Glow = Color3.fromRGB(255, 245, 130), Rarity = "Legendary" },
+    { Name = "Portal Fruit",    Color = Color3.fromRGB(50, 130, 255),  Glow = Color3.fromRGB(130, 190, 255), Rarity = "Legendary" },
+    { Name = "Magma Fruit",     Color = Color3.fromRGB(210, 40, 20),   Glow = Color3.fromRGB(255, 110, 30),  Rarity = "Rare" },
+    { Name = "Light Fruit",     Color = Color3.fromRGB(255, 250, 140), Glow = Color3.fromRGB(255, 255, 210), Rarity = "Rare" },
+}
+
+-- Clean up previous instance if re-executed
+local ExistingGui = LocalPlayer:WaitForChild("PlayerGui"):FindFirstChild("LunyxFruitSpawner")
+if ExistingGui then
+    ExistingGui:Destroy()
+end
+
+local ExistingFolder = workspace:FindFirstChild("LunyxSpawnedFruits")
+if ExistingFolder then
+    ExistingFolder:Destroy()
+end
+
+local SpawnFolder = Instance.new("Folder")
+SpawnFolder.Name = "LunyxSpawnedFruits"
+SpawnFolder.Parent = workspace
+
+-- Build client-side physical fruit model at target CFrame
+local function SpawnVisualFruit(fruitData, targetCFrame)
+    local tool = Instance.new("Tool")
+    tool.Name = fruitData.Name
+    tool.CanBeDropped = true
+    tool.RequiresHandle = true
+
+    local handle = Instance.new("Part")
+    handle.Name = "Handle"
+    handle.Size = Vector3.new(2.2, 2.2, 2.2)
+    handle.Shape = Enum.PartType.Ball
+    handle.Material = Enum.Material.Neon
+    handle.Color = fruitData.Color
+    handle.TopSurface = Enum.SurfaceType.Smooth
+    handle.BottomSurface = Enum.SurfaceType.Smooth
+    handle.CFrame = targetCFrame + Vector3.new(0, 2.5, 0)
+    handle.Anchored = false
+    handle.CanCollide = true
+    handle.Parent = tool
+
+    -- Stem detail
+    local stem = Instance.new("Part")
+    stem.Name = "Stem"
+    stem.Size = Vector3.new(0.45, 0.9, 0.45)
+    stem.Material = Enum.Material.SmoothPlastic
+    stem.Color = Color3.fromRGB(65, 140, 55)
+    stem.CanCollide = false
+    stem.CFrame = handle.CFrame * CFrame.new(0, 1.25, 0) * CFrame.Angles(0, 0, math.rad(15))
+    stem.Parent = tool
+
+    local weld = Instance.new("WeldConstraint")
+    weld.Part0 = handle
+    weld.Part1 = stem
+    weld.Parent = handle
+
+    -- Aura glow + particles
+    local light = Instance.new("PointLight")
+    light.Color = fruitData.Glow
+    light.Range = 14
+    light.Brightness = 2.5
+    light.Parent = handle
+
+    local emitter = Instance.new("ParticleEmitter")
+    emitter.Color = ColorSequence.new(fruitData.Color, fruitData.Glow)
+    emitter.Size = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.4),
+        NumberSequenceKeypoint.new(1, 0)
+    })
+    emitter.Lifetime = NumberRange.new(0.8, 1.4)
+    emitter.Rate = 24
+    emitter.Speed = NumberRange.new(1.5, 3.5)
+    emitter.SpreadAngle = Vector2.new(180, 180)
+    emitter.Parent = handle
+
+    -- Overhead Billboard tag matching game style
+    local billboard = Instance.new("BillboardGui")
+    billboard.Size = UDim2.new(0, 180, 0, 44)
+    billboard.StudsOffset = Vector3.new(0, 2.4, 0)
+    billboard.AlwaysOnTop = true
+    billboard.Parent = handle
+
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Size = UDim2.new(1, 0, 0.6, 0)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Text = fruitData.Name
+    titleLabel.TextColor3 = fruitData.Glow
+    titleLabel.TextStrokeTransparency = 0.2
+    titleLabel.Font = Enum.Font.GothamBold
+    titleLabel.TextScaled = true
+    titleLabel.Parent = billboard
+
+    local rarityLabel = Instance.new("TextLabel")
+    rarityLabel.Size = UDim2.new(1, 0, 0.4, 0)
+    rarityLabel.Position = UDim2.new(0, 0, 0.6, 0)
+    rarityLabel.BackgroundTransparency = 1
+    rarityLabel.Text = "[" .. fruitData.Rarity .. "]"
+    rarityLabel.TextColor3 = Color3.fromRGB(220, 220, 220)
+    rarityLabel.TextStrokeTransparency = 0.3
+    rarityLabel.Font = Enum.Font.Gotham
+    rarityLabel.TextScaled = true
+    rarityLabel.Parent = billboard
+
+    -- Spawn pop-in pulse
+    local pulse = Instance.new("Part")
+    pulse.Shape = Enum.PartType.Ball
+    pulse.Material = Enum.Material.ForceField
+    pulse.Color = fruitData.Glow
+    pulse.Size = Vector3.new(1, 1, 1)
+    pulse.CFrame = handle.CFrame
+    pulse.Anchored = true
+    pulse.CanCollide = false
+    pulse.Parent = SpawnFolder
+
+    local tween = TweenService:Create(
+        pulse,
+        TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        { Size = Vector3.new(14, 14, 14), Transparency = 1 }
+    )
+    tween:Play()
+    tween.Completed:Connect(function()
+        pulse:Destroy()
+    end)
+
+    tool.Parent = SpawnFolder
+    return tool
+end
+
+-- Scan workspace for real naturally spawned fruits (ignores our visual folder)
+local function FindNaturalFruits()
+    local found = {}
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("Tool") and not obj:IsDescendantOf(SpawnFolder) then
+            if string.find(string.lower(obj.Name), "fruit") and obj:FindFirstChild("Handle") then
+                table.insert(found, obj)
+            end
+        end
+    end
+    return found
+end
+
+-- Server hop helper for fruit hunting
+local function HopServer()
+    local req = (syn and syn.request) or (http and http.request) or http_request or request
+    if not req then return end
+
+    local url = string.format(
+        "https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100",
+        PlaceId
+    )
+    local res = req({ Url = url, Method = "GET" })
+    if not res or not res.Body then return end
+
+    local data = HttpService:JSONDecode(res.Body)
+    if not data or not data.data then return end
+
+    for _, srv in ipairs(data.data) do
+        if srv.id ~= game.JobId and srv.playing < srv.maxPlayers then
+            TeleportService:TeleportToPlaceInstance(PlaceId, srv.id, LocalPlayer)
+            break
+        end
+    end
+end
+
+-- UI Construction
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "LunyxFruitSpawner"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 270, 0, 360)
+MainFrame.Position = UDim2.new(0.5, -135, 0.5, -180)
+MainFrame.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 8)
+Corner.Parent = MainFrame
+
+local Header = Instance.new("TextLabel")
+Header.Size = UDim2.new(1, -20, 0, 34)
+Header.Position = UDim2.new(0, 10, 0, 4)
+Header.BackgroundTransparency = 1
+Header.Text = "BLOX FRUITS // SPAWNER"
+Header.TextColor3 = Color3.fromRGB(235, 240, 250)
+Header.Font = Enum.Font.GothamBold
+Header.TextSize = 14
+Header.TextXAlignment = Enum.TextXAlignment.Left
+Header.Parent = MainFrame
+
+local StatusBar = Instance.new("TextLabel")
+StatusBar.Size = UDim2.new(1, -20, 0, 22)
+StatusBar.Position = UDim2.new(0, 10, 0, 36)
+StatusBar.BackgroundColor3 = Color3.fromRGB(30, 33, 42)
+StatusBar.Text = "Natural Spawns in Server: 0"
+StatusBar.TextColor3 = Color3.fromRGB(160, 210, 175)
+StatusBar.Font = Enum.Font.GothamMedium
+StatusBar.TextSize = 12
+StatusBar.Parent = MainFrame
+
+local StatusCorner = Instance.new("UICorner")
+StatusCorner.CornerRadius = UDim.new(0, 5)
+StatusCorner.Parent = StatusBar
+
+-- Action buttons for real natural spawns
+local CollectBtn = Instance.new("TextButton")
+CollectBtn.Size = UDim2.new(0.48, -12, 0, 28)
+CollectBtn.Position = UDim2.new(0, 10, 0, 64)
+CollectBtn.BackgroundColor3 = Color3.fromRGB(45, 130, 85)
+CollectBtn.Text = "TP Natural Fruit"
+CollectBtn.TextColor3 = Color3.new(1, 1, 1)
+CollectBtn.Font = Enum.Font.GothamBold
+CollectBtn.TextSize = 12
+CollectBtn.Parent = MainFrame
+Instance.new("UICorner", CollectBtn).CornerRadius = UDim.new(0, 5)
+
+local HopBtn = Instance.new("TextButton")
+HopBtn.Size = UDim2.new(0.48, -12, 0, 28)
+HopBtn.Position = UDim2.new(0.52, 2, 0, 64)
+HopBtn.BackgroundColor3 = Color3.fromRGB(65, 95, 165)
+HopBtn.Text = "Server Hop"
+HopBtn.TextColor3 = Color3.new(1, 1, 1)
+HopBtn.Font = Enum.Font.GothamBold
+HopBtn.TextSize = 12
+HopBtn.Parent = MainFrame
+Instance.new("UICorner", HopBtn).CornerRadius = UDim.new(0, 5)
+
+-- Scroll list for visual fruit spawning
+local Scroll = Instance.new("ScrollingFrame")
+Scroll.Size = UDim2.new(1, -20, 1, -138)
+Scroll.Position = UDim2.new(0, 10, 0, 100)
+Scroll.BackgroundColor3 = Color3.fromRGB(26, 28, 36)
+Scroll.BorderSizePixel = 0
+Scroll.ScrollBarThickness = 4
+Scroll.CanvasSize = UDim2.new(0, 0, 0, #FruitCatalog * 34)
+Scroll.Parent = MainFrame
+Instance.new("UICorner", Scroll).CornerRadius = UDim.new(0, 6)
+
+local ListLayout = Instance.new("UIListLayout")
+ListLayout.Padding = UDim.new(0, 4)
+ListLayout.Parent = Scroll
+
+for _, fruit in ipairs(FruitCatalog) do
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -6, 0, 30)
+    btn.BackgroundColor3 = Color3.fromRGB(36, 40, 50)
+    btn.Text = "  Spawn " .. fruit.Name .. " (" .. fruit.Rarity .. ")"
+    btn.TextColor3 = fruit.Glow
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 12
+    btn.TextXAlignment = Enum.TextXAlignment.Left
+    btn.Parent = Scroll
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+
+    btn.MouseButton1Click:Connect(function()
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            SpawnVisualFruit(fruit, hrp.CFrame * CFrame.new(0, 0, -5))
+        end
+    end)
+end
+
+local ClearBtn = Instance.new("TextButton")
+ClearBtn.Size = UDim2.new(1, -20, 0, 26)
+ClearBtn.Position = UDim2.new(0, 10, 1, -32)
+ClearBtn.BackgroundColor3 = Color3.fromRGB(150, 50, 50)
+ClearBtn.Text = "Clear Spawned Visual Fruits"
+ClearBtn.TextColor3 = Color3.new(1, 1, 1)
+ClearBtn.Font = Enum.Font.GothamBold
+ClearBtn.TextSize = 12
+ClearBtn.Parent = MainFrame
+Instance.new("UICorner", ClearBtn).CornerRadius = UDim.new(0, 5)
+
+ClearBtn.MouseButton1Click:Connect(function()
+    SpawnFolder:ClearAllChildren()
+end)
+
+CollectBtn.MouseButton1Click:Connect(function()
+    local fruits = FindNaturalFruits()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hrp and #fruits > 0 then
+        hrp.CFrame = fruits[1].Handle.CFrame + Vector3.new(0, 3, 0)
+    end
+end)
+
+HopBtn.MouseButton1Click:Connect(function()
+    StatusBar.Text = "Hopping servers..."
+    HopServer()
+end)
+
+-- Live scan loop for natural spawns
+task.spawn(function()
+    while ScreenGui.Parent do
+        local natural = FindNaturalFruits()
+        if #natural > 0 then
+            StatusBar.Text = "FOUND: " .. natural[1].Name .. " (" .. #natural .. ")"
+            StatusBar.TextColor3 = Color3.fromRGB(255, 220, 80)
+        else
+            StatusBar.Text = "Natural Spawns in Server: 0"
+            StatusBar.TextColor3 = Color3.fromRGB(160, 210, 175)
+        end
+        task.wait(2)
+    end
+end)
