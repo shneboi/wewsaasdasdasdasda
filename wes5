@@ -1,0 +1,107 @@
+-- LocalScript sa StarterPlayerScripts
+-- Visual-only Dragon Fruit (East) gamit ang Asset ID mo.
+
+local Players = game:GetService("Players")
+local InsertService = game:GetService("InsertService")
+
+local player = Players.LocalPlayer
+local FRUIT_ASSET_ID = 95579659809724 -- Yung ID na nahanap mo
+local FRUIT_NAME = "VisualDragonFruit"
+
+local function loadFruit()
+    -- Try 1: Standard InsertService (works for public models in Studio)
+    local success, model = pcall(function()
+        return InsertService:LoadAsset(FRUIT_ASSET_ID)
+    end)
+    
+    if success and model then
+        return model:GetChildren()[1]
+    end
+    
+    -- Try 2: Fallback to InsertService with AssetService (sometimes works better)
+    local AssetService = game:GetService("AssetService")
+    local success2, model2 = pcall(function()
+        return AssetService:CreatePlaceAsync(FRUIT_ASSET_ID) -- doesn't actually work for models, but worth noting
+    end)
+    
+    warn("Failed to load asset via InsertService. Make sure you are in Studio and have 'Allow HTTP Requests' enabled.")
+    return nil
+end
+
+local function attachFruit()
+    local char = player.Character
+    if not char then return end
+    
+    if char:FindFirstChild(FRUIT_NAME) then char[FRUIT_NAME]:Destroy() end
+    
+    local hand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
+    if not hand then return end
+    
+    local fruit = loadFruit()
+    if not fruit then return end
+    
+    -- Clean scripts
+    for _, d in ipairs(fruit:GetDescendants()) do
+        if d:IsA("Script") or d:IsA("LocalScript") then d:Destroy() end
+    end
+    
+    -- Ensure parts don't collide
+    for _, p in ipairs(fruit:GetDescendants()) do
+        if p:IsA("BasePart") then
+            p.CanCollide = false
+            p.CanTouch = false
+            p.CanQuery = false
+            p.Massless = true
+        end
+    end
+    
+    fruit.Name = FRUIT_NAME
+    fruit.Parent = char
+    
+    local primary = fruit:FindFirstChild("Handle") or fruit.PrimaryPart or fruit:FindFirstChildWhichIsA("BasePart")
+    if primary then
+        fruit.PrimaryPart = primary
+        fruit:PivotTo(hand.CFrame * CFrame.new(0, -0.8, 0))
+        
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0 = primary
+        weld.Part1 = hand
+        weld.Parent = primary
+    end
+end
+
+local function detachFruit()
+    local char = player.Character
+    if char and char:FindFirstChild(FRUIT_NAME) then
+        char[FRUIT_NAME]:Destroy()
+    end
+end
+
+-- GUI
+local gui = Instance.new("ScreenGui")
+gui.Name = "FruitSpawnerGui"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local btn = Instance.new("TextButton")
+btn.Size = UDim2.new(0, 160, 0, 44)
+btn.Position = UDim2.new(0, 20, 0.5, -22)
+btn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+btn.Font = Enum.Font.GothamBold
+btn.TextSize = 16
+btn.Text = "Spawn Dragon Fruit"
+btn.Parent = gui
+
+local equipped = false
+
+btn.MouseButton1Click:Connect(function()
+    equipped = not equipped
+    if equipped then attachFruit() else detachFruit() end
+    btn.Text = equipped and "Remove Fruit" or "Spawn Dragon Fruit"
+end)
+
+player.CharacterAdded:Connect(function()
+    task.wait(0.5)
+    if equipped then attachFruit() end
+end)
