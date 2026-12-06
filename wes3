@@ -1,0 +1,129 @@
+-- LocalScript in StarterPlayerScripts
+-- Visual-only fruit in hand. Client-side. Nobody else sees it.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+
+-- Config
+local HAND_ATTACHMENT_NAME = "RightGripAttachment" -- R15 right hand
+local FRUIT_PART_NAME = "FakeFruitVisual"
+
+-- Build the fruit part (a simple colored sphere; swap for a mesh if you have one)
+local function buildFruitVisual()
+    local part = Instance.new("Part")
+    part.Name = FRUIT_PART_NAME
+    part.Shape = Enum.PartType.Ball
+    part.Size = Vector3.new(1.6, 1.6, 1.6)
+    part.Color = Color3.fromRGB(220, 60, 60) -- devil-fruit red
+    part.Material = Enum.Material.SmoothPlastic
+    part.CanCollide = false
+    part.CanTouch = false
+    part.CanQuery = false
+    part.Massless = true
+    part.Anchored = false
+    part.CastShadow = false
+
+    -- swirly detail so it reads as a devil fruit, not a ball
+    local swirl = Instance.new("Part")
+    swirl.Shape = Enum.PartType.Ball
+    swirl.Size = Vector3.new(1.7, 1.7, 0.25)
+    swirl.Color = Color3.fromRGB(120, 20, 20)
+    swirl.Material = Enum.Material.SmoothPlastic
+    swirl.CanCollide = false
+    swirl.CanTouch = false
+    swirl.CanQuery = false
+    swirl.Massless = true
+    swirl.CastShadow = false
+    swirl.Parent = part
+
+    local weld = Instance.new("WeldConstraint")
+    weld.Part0 = part
+    weld.Part1 = swirl
+    weld.Parent = part
+
+    return part
+end
+
+-- Attach fruit to the right hand
+local function attachFruit()
+    local character = player.Character
+    if not character then return end
+
+    -- clear any existing fake fruit
+    local existing = character:FindFirstChild(FRUIT_PART_NAME, true)
+    if existing then existing:Destroy() end
+
+    local rightHand = character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")
+    if not rightHand then return end
+
+    local attach = rightHand:FindFirstChild(HAND_ATTACHMENT_NAME) 
+        or rightHand:FindFirstChild("RightGripAttachment")
+    if not attach then
+        -- fallback: weld to hand CFrame directly
+        local fruit = buildFruitVisual()
+        fruit.CFrame = rightHand.CFrame * CFrame.new(0, -0.9, -0.4)
+        fruit.Parent = character
+        local w = Instance.new("WeldConstraint")
+        w.Part0 = fruit
+        w.Part1 = rightHand
+        w.Parent = fruit
+        return
+    end
+
+    local fruit = buildFruitVisual()
+    fruit.CFrame = attach.WorldCFrame * CFrame.new(0, -0.9, 0.2)
+    fruit.Parent = character
+
+    local weld = Instance.new("WeldConstraint")
+    weld.Part0 = fruit
+    weld.Part1 = rightHand
+    weld.Parent = fruit
+end
+
+local function detachFruit()
+    local character = player.Character
+    if not character then return end
+    local existing = character:FindFirstChild(FRUIT_PART_NAME, true)
+    if existing then existing:Destroy() end
+end
+
+-- Simple GUI with a toggle button
+local gui = Instance.new("ScreenGui")
+gui.Name = "FruitSpawnerGui"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local button = Instance.new("TextButton")
+button.Size = UDim2.new(0, 140, 0, 44)
+button.Position = UDim2.new(0, 20, 0.5, -22)
+button.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+button.TextColor3 = Color3.fromRGB(255, 255, 255)
+button.Font = Enum.Font.GothamBold
+button.TextSize = 16
+button.Text = "Spawn Fruit"
+button.Parent = gui
+
+local equipped = false
+
+local function refreshLabel()
+    button.Text = equipped and "Remove Fruit" or "Spawn Fruit"
+end
+
+button.MouseButton1Click:Connect(function()
+    equipped = not equipped
+    if equipped then
+        attachFruit()
+    else
+        detachFruit()
+    end
+    refreshLabel()
+end)
+
+-- Reattach after respawn if still equipped
+player.CharacterAdded:Connect(function()
+    task.wait(0.5)
+    if equipped then attachFruit() end
+end)
